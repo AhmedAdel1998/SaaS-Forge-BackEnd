@@ -1,0 +1,36 @@
+# Build output
+bin/
+obj/
+TestResults/
+artifacts/
+
+# User-specific IDE files
+.vs/
+.vscode/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+
+# Rider / JetBrains
+.idea/
+
+# Logs
+*.log
+logs/
+
+# Environment and secrets
+.env
+.env.local
+appsettings.Production.json
+appsettings.*.Local.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Docker/runtime data
+*.pid
+*.db
+*.sqlite
+*.sqlite3

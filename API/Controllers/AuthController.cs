@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using SaaSForge.Application.Features.Auth.Commands;
 
@@ -10,6 +11,7 @@ public class AuthController : BaseApiController
     /// Authenticate with email and password
     /// </summary>
     [HttpPost("login")]
+    [EnableRateLimiting("auth")]
     [AllowAnonymous]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
@@ -21,6 +23,7 @@ public class AuthController : BaseApiController
     /// Register a new user account
     /// </summary>
     [HttpPost("register")]
+    [EnableRateLimiting("auth")]
     [AllowAnonymous]
     public async Task<IActionResult> Register([FromBody] RegisterRequest request)
     {
@@ -33,6 +36,7 @@ public class AuthController : BaseApiController
     /// Refresh an expired access token
     /// </summary>
     [HttpPost("refresh-token")]
+    [EnableRateLimiting("auth")]
     [AllowAnonymous]
     public async Task<IActionResult> RefreshToken([FromBody] RefreshTokenRequest request)
     {
@@ -66,6 +70,7 @@ public class AuthController : BaseApiController
     /// Request a password reset email
     /// </summary>
     [HttpPost("forgot-password")]
+    [EnableRateLimiting("auth")]
     [AllowAnonymous]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
@@ -77,6 +82,7 @@ public class AuthController : BaseApiController
     /// Reset password using a token
     /// </summary>
     [HttpPost("reset-password")]
+    [EnableRateLimiting("auth")]
     [AllowAnonymous]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {

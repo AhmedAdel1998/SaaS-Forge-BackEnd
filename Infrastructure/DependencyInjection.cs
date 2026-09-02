@@ -1,10 +1,12 @@
 using System.Text;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using SaaSForge.Application.Common.Interfaces;
 using SaaSForge.Infrastructure.Authentication;
+using SaaSForge.Infrastructure.Authorization;
 using SaaSForge.Infrastructure.BackgroundJobs;
 using SaaSForge.Infrastructure.Caching;
 using SaaSForge.Infrastructure.Email;
@@ -68,6 +70,12 @@ public static class DependencyInjection
             };
         });
 
+        // Permission-based authorization. Without these the permission claims baked into every
+        // access token are never evaluated and [Authorize] degrades to "any signed-in user".
+        services.AddAuthorization();
+        services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
+        services.AddSingleton<IAuthorizationHandler, PermissionAuthorizationHandler>();
+
         // Services
         services.AddScoped<ITokenService, TokenService>();
         services.AddScoped<IPasswordHasher, PasswordHasher>();
@@ -94,13 +102,23 @@ public static class DependencyInjection
                 options.Configuration = redisSettings.ConnectionString;
                 options.InstanceName = redisSettings.InstanceName;
             });
+
+            // Needed for keyspace scans; IDistributedCache alone cannot delete by prefix.
+            services.AddSingleton<StackExchange.Redis.IConnectionMultiplexer>(_ =>
+                StackExchange.Redis.ConnectionMultiplexer.Connect(redisSettings.ConnectionString));
         }
         else
         {
             services.AddDistributedMemoryCache(); // Fallback for development
         }
 
-        services.AddScoped<ICacheService, RedisCacheService>();
+        // Constructed explicitly so the Redis multiplexer stays genuinely optional: it is only
+        // registered when Redis is configured, and prefix invalidation degrades without it.
+        services.AddScoped<ICacheService>(sp => new RedisCacheService(
+            sp.GetRequiredService<Microsoft.Extensions.Caching.Distributed.IDistributedCache>(),
+            sp.GetRequiredService<Microsoft.Extensions.Options.IOptions<RedisSettings>>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RedisCacheService>>(),
+            sp.GetService<StackExchange.Redis.IConnectionMultiplexer>()));
 
         return services;
     }

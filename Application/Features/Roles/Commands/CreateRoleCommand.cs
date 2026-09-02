@@ -23,7 +23,9 @@ public class CreateRoleCommandHandler(ITenantUnitOfWork unitOfWork)
 {
     public async Task<Result<RoleDto>> Handle(CreateRoleCommand request, CancellationToken cancellationToken)
     {
-        if (await unitOfWork.Roles.GetByNameAsync(request.Name, cancellationToken) is not null)
+        // Checks soft-deleted roles too: they still hold the unique index on Name, so skipping
+        // them turns a legitimate 409 into a 500 from the database.
+        if (await unitOfWork.Roles.NameExistsAsync(request.Name, ct: cancellationToken))
             return Result<RoleDto>.Failure("Role name already exists.", 409);
 
         var role = new Role
@@ -33,13 +35,15 @@ public class CreateRoleCommandHandler(ITenantUnitOfWork unitOfWork)
             IsSystemRole = false
         };
 
-        foreach (var permissionId in request.PermissionIds)
+        var permissionKeys = new List<string>();
+        foreach (var permissionId in request.PermissionIds.Distinct())
         {
             var permission = await unitOfWork.Permissions.GetByIdAsync(permissionId, cancellationToken);
-            if (permission is not null)
-            {
-                role.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = permission.Id });
-            }
+            if (permission is null)
+                return Result<RoleDto>.Failure($"Permission '{permissionId}' does not exist.", 400);
+
+            role.RolePermissions.Add(new RolePermission { RoleId = role.Id, PermissionId = permission.Id });
+            permissionKeys.Add(permission.Key);
         }
 
         await unitOfWork.Roles.AddAsync(role, cancellationToken);
@@ -51,7 +55,7 @@ public class CreateRoleCommandHandler(ITenantUnitOfWork unitOfWork)
             Name = role.Name,
             Description = role.Description,
             IsSystemRole = role.IsSystemRole,
-            Permissions = role.RolePermissions.Select(rp => rp.Permission.Key).ToList()
+            Permissions = permissionKeys
         }, 201);
     }
 }

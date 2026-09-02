@@ -56,15 +56,24 @@ public class ResetPasswordCommandHandler(
         await auditLogService.LogAsync(user.Id, user.Email, AuditAction.Update, "User", user.Id.ToString(),
             newValues: "{\"action\":\"PasswordReset\"}", ct: cancellationToken);
 
-        await emailService.SendTemplatedAsync("password-changed",
-            new Dictionary<string, string>
-            {
-                ["firstName"] = user.FirstName,
-                ["changedAt"] = DateTime.UtcNow.ToString("u"),
-                ["ipAddress"] = "N/A",
-                ["supportEmail"] = "support@saasforge.com"
-            },
-            user.Email, user.FullName, cancellationToken);
+        // The password is already changed and committed; a notification failure must not turn a
+        // successful reset into a 500 that tells the caller to try again with a spent token.
+        try
+        {
+            await emailService.SendTemplatedAsync("password-changed",
+                new Dictionary<string, string>
+                {
+                    ["firstName"] = user.FirstName,
+                    ["changedAt"] = DateTime.UtcNow.ToString("u"),
+                    ["ipAddress"] = "N/A",
+                    ["supportEmail"] = "support@saasforge.com"
+                },
+                user.Email, user.FullName, cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to send password-changed notification for user {UserId}", user.Id);
+        }
 
         logger.LogInformation("Password reset completed for user {UserId}", user.Id);
 

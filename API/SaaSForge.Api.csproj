@@ -24,6 +24,13 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The Web SDK classifies these as None, so they never reached the build output and the
+         template service fell back to dumping raw variables into every email. -->
+    <None Remove="EmailTemplates\**\*.html" />
+    <Content Include="EmailTemplates\**\*.html" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\Application\SaaSForge.Application.csproj" />
     <ProjectReference Include="..\Infrastructure\SaaSForge.Infrastructure.csproj" />
     <ProjectReference Include="..\Persistence\SaaSForge.Persistence.csproj" />

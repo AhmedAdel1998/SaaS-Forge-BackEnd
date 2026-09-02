@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using SaaSForge.Shared.Constants;
@@ -14,10 +15,19 @@ public class NotificationHub : Hub
         _logger = logger;
     }
 
+    /// <summary>
+    /// The JWT "sub" claim is renamed to ClaimTypes.NameIdentifier by the bearer handler's
+    /// default inbound claim mapping, so looking only for "sub" always came back empty and
+    /// aborted every connection. Check both spellings.
+    /// </summary>
+    private static string? GetUserId(ClaimsPrincipal? user)
+        => user?.FindFirst(ClaimTypes.NameIdentifier)?.Value
+           ?? user?.FindFirst(AppConstants.ClaimTypes.UserId)?.Value;
+
     public override async Task OnConnectedAsync()
     {
         var tenantId = Context.User?.FindFirst(AppConstants.ClaimTypes.TenantId)?.Value;
-        var userId = Context.User?.FindFirst(AppConstants.ClaimTypes.UserId)?.Value;
+        var userId = GetUserId(Context.User);
 
         if (string.IsNullOrEmpty(tenantId) || string.IsNullOrEmpty(userId))
         {
@@ -38,7 +48,7 @@ public class NotificationHub : Hub
     public override async Task OnDisconnectedAsync(Exception? exception)
     {
         var tenantId = Context.User?.FindFirst(AppConstants.ClaimTypes.TenantId)?.Value;
-        var userId = Context.User?.FindFirst(AppConstants.ClaimTypes.UserId)?.Value;
+        var userId = GetUserId(Context.User);
 
         if (!string.IsNullOrEmpty(tenantId))
             await Groups.RemoveFromGroupAsync(Context.ConnectionId, $"tenant:{tenantId}");

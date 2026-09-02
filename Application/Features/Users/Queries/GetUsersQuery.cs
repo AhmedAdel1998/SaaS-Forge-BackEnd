@@ -1,3 +1,4 @@
+using FluentValidation;
 using MediatR;
 using Microsoft.EntityFrameworkCore;
 using SaaSForge.Application.Common.Interfaces;
@@ -8,6 +9,18 @@ namespace SaaSForge.Application.Features.Users.Queries;
 
 public record GetUsersQuery(int PageNumber = 1, int PageSize = 10, string? SearchTerm = null)
     : IRequest<Result<PagedResult<UserDto>>>;
+
+public class GetUsersQueryValidator : AbstractValidator<GetUsersQuery>
+{
+    public GetUsersQueryValidator()
+    {
+        // Unbounded paging let a caller request a page size of millions, and page 0 produced a
+        // negative OFFSET that SQL Server rejects with a 500.
+        RuleFor(x => x.PageNumber).GreaterThanOrEqualTo(1);
+        RuleFor(x => x.PageSize).InclusiveBetween(1, 100);
+        RuleFor(x => x.SearchTerm).MaximumLength(200).When(x => x.SearchTerm is not null);
+    }
+}
 
 public class GetUsersQueryHandler(ITenantUnitOfWork unitOfWork)
     : IRequestHandler<GetUsersQuery, Result<PagedResult<UserDto>>>

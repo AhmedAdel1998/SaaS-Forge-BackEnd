@@ -12,7 +12,7 @@ public class TenantUserRepository(TenantDbContext context)
         => await DbSet.FirstOrDefaultAsync(u => u.Email == email, ct);
 
     public async Task<bool> EmailExistsAsync(string email, CancellationToken ct = default)
-        => await DbSet.AnyAsync(u => u.Email == email, ct);
+        => await DbSet.IgnoreQueryFilters().AnyAsync(u => u.Email == email, ct);
 
     public async Task<User?> GetWithRolesAndPermissionsAsync(Guid userId, CancellationToken ct = default)
         => await DbSet
@@ -26,10 +26,19 @@ public class TenantRoleRepository(TenantDbContext context)
     public async Task<Role?> GetByNameAsync(string name, CancellationToken ct = default)
         => await DbSet.FirstOrDefaultAsync(r => r.Name == name, ct);
 
+    public async Task<bool> NameExistsAsync(string name, Guid? excludeRoleId = null, CancellationToken ct = default)
+        => await DbSet.IgnoreQueryFilters()
+            .AnyAsync(r => r.Name == name && (excludeRoleId == null || r.Id != excludeRoleId), ct);
+
     public async Task<Role?> GetWithPermissionsAsync(Guid roleId, CancellationToken ct = default)
         => await DbSet
             .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
             .FirstOrDefaultAsync(r => r.Id == roleId, ct);
+
+    public async Task<Role?> GetWithPermissionsByNameAsync(string name, CancellationToken ct = default)
+        => await DbSet
+            .Include(r => r.RolePermissions).ThenInclude(rp => rp.Permission)
+            .FirstOrDefaultAsync(r => r.Name == name, ct);
 
     public async Task AddPermissionAsync(RolePermission rolePermission, CancellationToken ct = default)
         => await Context.RolePermissions.AddAsync(rolePermission, ct);

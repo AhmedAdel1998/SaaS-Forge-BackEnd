@@ -39,6 +39,8 @@ public class TenantDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        ModelConventions.UseApplicationGeneratedKeys(modelBuilder);
+
         modelBuilder.Entity<User>(entity =>
         {
             entity.HasKey(e => e.Id);

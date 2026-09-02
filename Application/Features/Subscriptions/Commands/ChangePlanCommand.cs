@@ -30,6 +30,7 @@ public class ChangePlanCommandHandler(
     IMasterUnitOfWork masterUow,
     IPaymentService paymentService,
     INotificationService notificationService,
+    ICacheInvalidationService cacheInvalidation,
     ILogger<ChangePlanCommandHandler> logger) : IRequestHandler<ChangePlanCommand, Result<SubscriptionDto>>
 {
     public async Task<Result<SubscriptionDto>> Handle(ChangePlanCommand request, CancellationToken cancellationToken)
@@ -94,6 +95,16 @@ public class ChangePlanCommandHandler(
 
         await masterUow.Subscriptions.AddAsync(subscription, cancellationToken);
         await masterUow.SaveChangesAsync(cancellationToken);
+
+        // Point the tenant at the new subscription and drop the cached tenant record. Without
+        // both steps the tenant keeps resolving its old plan's rate limit and feature flags,
+        // so the plan change has no observable effect.
+        tenant.CurrentSubscriptionId = subscription.Id;
+        tenant.UpdatedAt = DateTime.UtcNow;
+        await masterUow.SaveChangesAsync(cancellationToken);
+
+        await cacheInvalidation.InvalidateTenantCacheAsync(tenant.Subdomain, cancellationToken);
+        await cacheInvalidation.InvalidateFeatureFlagsAsync(tenant.Id, cancellationToken);
 
         logger.LogInformation("Plan changed for tenant {TenantId}: Plan={PlanId}, Cycle={Cycle}, Price={Price}",
             request.TenantId, request.PlanId, request.BillingCycle, price);

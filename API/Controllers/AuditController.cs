@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using SaaSForge.Infrastructure.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SaaSForge.Application.Features.Audit.Queries;
 using SaaSForge.Domain.Enums;
@@ -12,6 +13,7 @@ public class AuditController : BaseApiController
     /// Get paginated audit logs
     /// </summary>
     [HttpGet]
+    [HasPermission(Permissions.Audit.View)]
     public async Task<IActionResult> GetAuditLogs(
         [FromQuery] int pageNumber = 1,
         [FromQuery] int pageSize = 20,

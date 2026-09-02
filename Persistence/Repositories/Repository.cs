@@ -11,8 +11,13 @@ public class Repository<T, TContext>(TContext context) : IRepository<T>
     protected readonly TContext Context = context;
     protected readonly DbSet<T> DbSet = context.Set<T>();
 
+    /// <summary>
+    /// Looks the entity up through the DbSet so global query filters (soft delete)
+    /// are honoured. DbSet.FindAsync bypasses those filters and would resurrect
+    /// soft-deleted rows.
+    /// </summary>
     public async Task<T?> GetByIdAsync(Guid id, CancellationToken ct = default)
-        => await DbSet.FindAsync([id], cancellationToken: ct);
+        => await DbSet.FirstOrDefaultAsync(e => e.Id == id, ct);
 
     public async Task<List<T>> GetAllAsync(CancellationToken ct = default)
         => await DbSet.ToListAsync(ct);
@@ -26,7 +31,13 @@ public class Repository<T, TContext>(TContext context) : IRepository<T>
     public Task UpdateAsync(T entity, CancellationToken ct = default)
     {
         entity.UpdatedAt = DateTime.UtcNow;
-        DbSet.Update(entity);
+
+        // Only attach when the entity is not already tracked. Calling DbSet.Update on a
+        // tracked graph marks *every* property of *every* reachable entity as modified,
+        // which rewrites unrelated rows (roles, permissions) and floods the audit log.
+        if (Context.Entry(entity).State == EntityState.Detached)
+            DbSet.Update(entity);
+
         return Task.CompletedTask;
     }
 
@@ -34,7 +45,10 @@ public class Repository<T, TContext>(TContext context) : IRepository<T>
     {
         entity.IsDeleted = true;
         entity.UpdatedAt = DateTime.UtcNow;
-        DbSet.Update(entity);
+
+        if (Context.Entry(entity).State == EntityState.Detached)
+            DbSet.Update(entity);
+
         return Task.CompletedTask;
     }
 

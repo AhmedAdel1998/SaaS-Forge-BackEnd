@@ -1,11 +1,24 @@
-using SaaSForge.Application.Features.Auth.DTOs;
-
 namespace SaaSForge.Application.Common.Interfaces;
 
 public interface ITenantDatabaseManager
 {
     Task ProvisionTenantDatabaseAsync(string connectionString, CancellationToken ct = default);
-    Task<AdminSeedResult> SeedAdminUserAsync(string connectionString, string email, string passwordHash, string firstName, string lastName, Guid tenantId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Creates the tenant's first admin user. When <paramref name="refreshToken"/> is supplied it
+    /// is persisted alongside the user so the token handed back at registration actually works.
+    /// </summary>
+    Task<AdminSeedResult> SeedAdminUserAsync(
+        string connectionString,
+        string email,
+        string passwordHash,
+        string firstName,
+        string lastName,
+        Guid tenantId,
+        string? refreshToken = null,
+        DateTime? refreshTokenExpiresAt = null,
+        string? createdByIp = null,
+        CancellationToken ct = default);
 }
 
 public class AdminSeedResult

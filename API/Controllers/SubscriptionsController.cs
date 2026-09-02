@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using SaaSForge.Infrastructure.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SaaSForge.Application.Features.Subscriptions.Commands;
 using SaaSForge.Application.Features.Subscriptions.Queries;
@@ -24,6 +25,7 @@ public class SubscriptionsController : BaseApiController
     /// Get subscriptions for the current tenant
     /// </summary>
     [HttpGet("tenant/{tenantId:guid}")]
+    [HasPermission(Permissions.Subscription.View)]
     public async Task<IActionResult> GetTenantSubscriptions(Guid tenantId)
     {
         var result = await Mediator.Send(new GetTenantSubscriptionsQuery(tenantId));
@@ -34,6 +36,7 @@ public class SubscriptionsController : BaseApiController
     /// Change plan for a tenant
     /// </summary>
     [HttpPost("change-plan")]
+    [HasPermission(Permissions.Subscription.Manage)]
     public async Task<IActionResult> ChangePlan([FromBody] ChangePlanCommand command)
     {
         var result = await Mediator.Send(command);
@@ -44,6 +47,7 @@ public class SubscriptionsController : BaseApiController
     /// Cancel a subscription
     /// </summary>
     [HttpPost("{subscriptionId:guid}/cancel")]
+    [HasPermission(Permissions.Subscription.Manage)]
     public async Task<IActionResult> CancelSubscription(Guid subscriptionId, [FromBody] CancelSubscriptionRequest request)
     {
         var result = await Mediator.Send(new CancelSubscriptionCommand(subscriptionId, request.TenantId));

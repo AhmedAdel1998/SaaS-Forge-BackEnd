@@ -15,6 +15,8 @@ public class MasterDbContext : DbContext
     {
         base.OnModelCreating(modelBuilder);
 
+        ModelConventions.UseApplicationGeneratedKeys(modelBuilder);
+
         modelBuilder.Entity<Tenant>(entity =>
         {
             entity.HasKey(e => e.Id);

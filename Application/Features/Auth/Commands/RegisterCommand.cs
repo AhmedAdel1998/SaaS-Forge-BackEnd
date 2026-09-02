@@ -13,7 +13,8 @@ public record RegisterCommand(
     string Password,
     string FirstName,
     string LastName,
-    string IpAddress) : IRequest<Result<AuthTokensDto>>;
+    string IpAddress,
+    string? DeviceFingerprint = null) : IRequest<Result<AuthTokensDto>>;
 
 public class RegisterCommandValidator : AbstractValidator<RegisterCommand>
 {
@@ -44,8 +45,10 @@ public class RegisterCommandHandler(
         var hashedPassword = passwordHasher.Hash(request.Password);
         var user = User.Create(request.Email, hashedPassword, request.FirstName, request.LastName, tenantService.TenantId!.Value);
 
-        // Assign default User role
-        var defaultRole = await unitOfWork.Roles.GetByNameAsync("User", cancellationToken);
+        // Assign default User role, loading its permissions so the issued token carries the
+        // same claims a subsequent login would produce. Without this the new user holds a
+        // token with zero permission claims and is refused by every guarded endpoint.
+        var defaultRole = await unitOfWork.Roles.GetWithPermissionsByNameAsync("User", cancellationToken);
         if (defaultRole is not null)
         {
             user.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = defaultRole.Id });
@@ -58,15 +61,19 @@ public class RegisterCommandHandler(
         {
             Token = refreshTokenValue,
             UserId = user.Id,
-            ExpiresAt = DateTime.UtcNow.AddDays(7),
-            CreatedByIp = request.IpAddress
+            ExpiresAt = DateTime.UtcNow.Add(tokenService.RefreshTokenLifetime),
+            CreatedByIp = request.IpAddress,
+            DeviceFingerprint = request.DeviceFingerprint,
+            FamilyId = Guid.NewGuid()
         };
         user.RefreshTokens.Add(refreshToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        var roles = defaultRole is not null ? new List<string> { defaultRole.Name } : new List<string>();
-        var permissions = new List<string>();
+        List<string> roles = defaultRole is not null ? [defaultRole.Name] : [];
+        List<string> permissions = defaultRole is not null
+            ? defaultRole.RolePermissions.Select(rp => rp.Permission.Key).Distinct().ToList()
+            : [];
 
         var accessToken = tokenService.GenerateAccessToken(
             user.Id, user.Email, tenantService.TenantId!.Value, tenantService.Subdomain!, roles, permissions);
@@ -75,7 +82,7 @@ public class RegisterCommandHandler(
         {
             AccessToken = accessToken,
             RefreshToken = refreshTokenValue,
-            AccessTokenExpires = DateTime.UtcNow.AddMinutes(15),
+            AccessTokenExpires = DateTime.UtcNow.Add(tokenService.AccessTokenLifetime),
             User = new UserInfoDto
             {
                 Id = user.Id,

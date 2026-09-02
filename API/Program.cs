@@ -2,6 +2,7 @@ using System.Threading.RateLimiting;
 using Hangfire;
 using Hangfire.Dashboard;
 using Hangfire.SqlServer;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
@@ -113,31 +114,44 @@ try
     {
         options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-        options.AddFixedWindowLimiter("fixed", opt =>
-        {
-            opt.PermitLimit = 100;
-            opt.Window = TimeSpan.FromMinutes(1);
-            opt.QueueProcessingOrder = QueueProcessingOrder.OldestFirst;
-            opt.QueueLimit = 10;
-        });
+        // Named policies must be partitioned per caller. A plain AddFixedWindowLimiter creates a
+        // single bucket shared by every client, which would throttle the whole API to one quota.
+        options.AddPolicy("fixed", context => RateLimitPartition.GetFixedWindowLimiter(
+            ClientPartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 100,
+                Window = TimeSpan.FromMinutes(1),
+                QueueProcessingOrder = QueueProcessingOrder.OldestFirst,
+                QueueLimit = 10
+            }));
 
-        options.AddFixedWindowLimiter("auth", opt =>
-        {
-            opt.PermitLimit = 10;
-            opt.Window = TimeSpan.FromMinutes(1);
-            opt.QueueLimit = 0;
-        });
+        // Credential endpoints get a tight per-IP budget so password guessing is expensive.
+        options.AddPolicy("auth", context => RateLimitPartition.GetFixedWindowLimiter(
+            ClientPartitionKey(context),
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            }));
 
         options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
-        {
-            var remoteIp = context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-            return RateLimitPartition.GetFixedWindowLimiter(remoteIp, _ =>
-                new FixedWindowRateLimiterOptions
+            RateLimitPartition.GetFixedWindowLimiter(
+                ClientPartitionKey(context),
+                _ => new FixedWindowRateLimiterOptions
                 {
                     PermitLimit = 200,
                     Window = TimeSpan.FromMinutes(1)
-                });
-        });
+                }));
+
+        options.OnRejected = async (context, token) =>
+        {
+            context.HttpContext.Response.StatusCode = StatusCodes.Status429TooManyRequests;
+            context.HttpContext.Response.ContentType = "application/json";
+            await context.HttpContext.Response.WriteAsJsonAsync(
+                new { success = false, error = "Too many requests. Please retry shortly." }, token);
+        };
     });
 
     // ── Response Compression ─────────────────────────────────────────────────
@@ -208,6 +222,26 @@ try
     // ═══════════════════════════════════════════════════════════════════════════
 
     // ── Middleware Pipeline (ORDER MATTERS) ───────────────────────────────────
+
+    // Behind a reverse proxy the connection address is the proxy's, which would collapse every
+    // client into a single rate-limit partition. Only enabled with an explicit proxy allowlist.
+    var forwardedProxies = builder.Configuration.GetSection("ForwardedHeaders:KnownProxies").Get<string[]>() ?? [];
+    if (builder.Configuration.GetValue<bool>("ForwardedHeaders:Enabled") && forwardedProxies.Length > 0)
+    {
+        var forwardedOptions = new ForwardedHeadersOptions
+        {
+            ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+        };
+        forwardedOptions.KnownProxies.Clear();
+        forwardedOptions.KnownNetworks.Clear();
+        foreach (var proxy in forwardedProxies)
+        {
+            if (System.Net.IPAddress.TryParse(proxy, out var address))
+                forwardedOptions.KnownProxies.Add(address);
+        }
+        app.UseForwardedHeaders(forwardedOptions);
+    }
+
     app.UseMiddleware<CorrelationIdMiddleware>();
     app.UseMiddleware<SecurityHeadersMiddleware>();
     app.UseMiddleware<GlobalExceptionMiddleware>();
@@ -235,7 +269,7 @@ try
     app.UseAuthorization();
 
     // ── Endpoints ────────────────────────────────────────────────────────────
-    app.MapControllers();
+    app.MapControllers().RequireRateLimiting("fixed");
     app.MapHub<NotificationHub>("/hubs/notifications");
     app.MapHealthChecks("/health");
 
@@ -272,11 +306,22 @@ try
 catch (Exception ex)
 {
     Log.Fatal(ex, "Application terminated unexpectedly");
+
+    // Exit non-zero so container orchestrators and CI treat a failed start (bad configuration,
+    // unreachable database) as a failure instead of a clean shutdown.
+    Environment.ExitCode = 1;
 }
 finally
 {
     Log.CloseAndFlush();
 }
+
+// Partitions rate limits by the caller's IP. Deliberately reads the connection address rather
+// than X-Forwarded-For directly: that header is attacker-controlled, and rotating it would let a
+// client bypass the limiter entirely. Behind a proxy, UseForwardedHeaders (enabled via
+// ForwardedHeaders:Enabled with an explicit KnownProxies list) rewrites RemoteIpAddress first.
+static string ClientPartitionKey(HttpContext context)
+    => context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
 static void ValidateProductionConfiguration(IConfiguration configuration, IWebHostEnvironment environment)
 {

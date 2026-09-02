@@ -6,14 +6,30 @@ namespace SaaSForge.Application.Common.Interfaces;
 public interface ITenantUserRepository : IRepository<User>
 {
     Task<User?> GetByEmailAsync(string email, CancellationToken ct = default);
+
+    /// <summary>
+    /// Includes soft-deleted users: the unique index on Email covers deleted rows too, so a
+    /// "free" email that is only free because the owner was soft-deleted still fails to insert.
+    /// </summary>
     Task<bool> EmailExistsAsync(string email, CancellationToken ct = default);
+
     Task<User?> GetWithRolesAndPermissionsAsync(Guid userId, CancellationToken ct = default);
 }
 
 public interface ITenantRoleRepository : IRepository<Role>
 {
     Task<Role?> GetByNameAsync(string name, CancellationToken ct = default);
+
+    /// <summary>
+    /// Includes soft-deleted roles, which still occupy the unique index on Name.
+    /// <paramref name="excludeRoleId"/> lets a role keep its own name on update.
+    /// </summary>
+    Task<bool> NameExistsAsync(string name, Guid? excludeRoleId = null, CancellationToken ct = default);
+
     Task<Role?> GetWithPermissionsAsync(Guid roleId, CancellationToken ct = default);
+
+    /// <summary>Loads a role by name with its permissions eagerly attached.</summary>
+    Task<Role?> GetWithPermissionsByNameAsync(string name, CancellationToken ct = default);
     Task AddPermissionAsync(RolePermission rolePermission, CancellationToken ct = default);
 }
 

@@ -19,6 +19,10 @@ public class TokenService : ITokenService
         _jwtSettings = jwtSettings.Value;
     }
 
+    public TimeSpan AccessTokenLifetime => TimeSpan.FromMinutes(_jwtSettings.AccessTokenExpirationMinutes);
+
+    public TimeSpan RefreshTokenLifetime => TimeSpan.FromDays(_jwtSettings.RefreshTokenExpirationDays);
+
     public string GenerateAccessToken(Guid userId, string email, Guid tenantId, string subdomain, List<string> roles, List<string> permissions)
     {
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Secret));
@@ -33,10 +37,10 @@ public class TokenService : ITokenService
             new(AppConstants.ClaimTypes.Subdomain, subdomain)
         };
 
-        foreach (var role in roles)
+        foreach (var role in roles.Distinct())
             claims.Add(new Claim(ClaimTypes.Role, role));
 
-        foreach (var permission in permissions)
+        foreach (var permission in permissions.Distinct())
             claims.Add(new Claim(AppConstants.ClaimTypes.Permissions, permission));
 
         var now = DateTime.UtcNow;
@@ -45,7 +49,7 @@ public class TokenService : ITokenService
             audience: _jwtSettings.Audience,
             claims: claims,
             notBefore: now,
-            expires: now.AddMinutes(_jwtSettings.AccessTokenExpirationMinutes),
+            expires: now.Add(AccessTokenLifetime),
             signingCredentials: credentials);
 
         return new JwtSecurityTokenHandler().WriteToken(token);
@@ -53,10 +57,8 @@ public class TokenService : ITokenService
 
     public string GenerateRefreshToken()
     {
-        var randomBytes = new byte[64];
-        using var rng = RandomNumberGenerator.Create();
-        rng.GetBytes(randomBytes);
-        return Convert.ToBase64String(randomBytes);
+        // URL-safe so the value survives query strings and JSON round-trips unchanged.
+        return Convert.ToBase64String(RandomNumberGenerator.GetBytes(64));
     }
 
     public (Guid userId, Guid tenantId)? ValidateAccessToken(string token)
@@ -74,7 +76,8 @@ public class TokenService : ITokenService
                 ValidIssuer = _jwtSettings.Issuer,
                 ValidateAudience = true,
                 ValidAudience = _jwtSettings.Audience,
-                ValidateLifetime = false // We validate manually for refresh scenarios
+                ValidateLifetime = false, // Signature still enforced; expiry is checked by callers.
+                ClockSkew = TimeSpan.Zero
             }, out _);
 
             var userIdClaim = principal.FindFirst(JwtRegisteredClaimNames.Sub)?.Value

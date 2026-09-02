@@ -1,3 +1,4 @@
+#nullable enable
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -12,6 +13,36 @@ public class AuditableEntityInterceptor : SaveChangesInterceptor
 {
     private readonly ICurrentUserService _currentUserService;
 
+    /// <summary>
+    /// Entity types that must never produce an audit row. Auditing AuditLog itself would
+    /// double every explicit write, and credential tables would copy live secrets into a
+    /// table that is exposed through the audit API.
+    /// </summary>
+    private static readonly HashSet<string> ExcludedEntityTypes =
+    [
+        nameof(AuditLog),
+        nameof(RefreshToken),
+        nameof(PasswordResetToken),
+        nameof(EmailVerificationToken)
+    ];
+
+    /// <summary>
+    /// Property names redacted from audit values regardless of the entity they belong to.
+    /// </summary>
+    private static readonly HashSet<string> RedactedProperties = new(StringComparer.OrdinalIgnoreCase)
+    {
+        nameof(User.PasswordHash),
+        "Token",
+        "TokenHash",
+        "RefreshToken",
+        "ReplacedByToken",
+        "ConnectionString",
+        "Secret",
+        "Password"
+    };
+
+    private const string RedactedMarker = "***REDACTED***";
+
     public AuditableEntityInterceptor(ICurrentUserService currentUserService)
     {
         _currentUserService = currentUserService;
@@ -25,12 +56,13 @@ public class AuditableEntityInterceptor : SaveChangesInterceptor
         if (eventData.Context is null)
             return await base.SavingChangesAsync(eventData, result, cancellationToken);
 
-        var entries = eventData.Context.ChangeTracker.Entries<BaseEntity>();
+        var canWriteAuditLogs = eventData.Context.Model.FindEntityType(typeof(AuditLog)) is not null;
+        var entries = eventData.Context.ChangeTracker.Entries<BaseEntity>().ToList();
         var auditLogs = new List<AuditLog>();
 
         foreach (var entry in entries)
         {
-            if (entry.State == EntityState.Detached || entry.State == EntityState.Unchanged)
+            if (entry.State is EntityState.Detached or EntityState.Unchanged)
                 continue;
 
             entry.Entity.UpdatedAt = entry.State == EntityState.Added
@@ -38,20 +70,19 @@ public class AuditableEntityInterceptor : SaveChangesInterceptor
                 : DateTime.UtcNow;
 
             if (entry.State == EntityState.Added)
-            {
                 entry.Entity.CreatedBy = _currentUserService.Email;
-            }
             else
-            {
                 entry.Entity.UpdatedBy = _currentUserService.Email;
-            }
 
-            // Create audit log entry
+            var entityTypeName = entry.Entity.GetType().Name;
+            if (!canWriteAuditLogs || ExcludedEntityTypes.Contains(entityTypeName))
+                continue;
+
             var auditLog = new AuditLog
             {
                 UserId = _currentUserService.UserId,
                 UserEmail = _currentUserService.Email,
-                EntityType = entry.Entity.GetType().Name,
+                EntityType = entityTypeName,
                 EntityId = entry.Entity.Id.ToString(),
                 Action = entry.State switch
                 {
@@ -64,32 +95,35 @@ public class AuditableEntityInterceptor : SaveChangesInterceptor
 
             if (entry.State == EntityState.Modified)
             {
-                var oldValues = new Dictionary<string, object?>();
-                var newValues = new Dictionary<string, object?>();
+                var modified = entry.Properties.Where(p => p.IsModified).ToList();
 
-                foreach (var property in entry.Properties.Where(p => p.IsModified))
-                {
-                    oldValues[property.Metadata.Name] = property.OriginalValue;
-                    newValues[property.Metadata.Name] = property.CurrentValue;
-                }
+                // Nothing actually changed (e.g. an Update() call on an untouched entity).
+                if (modified.Count == 0)
+                    continue;
 
-                auditLog.OldValues = JsonSerializer.Serialize(oldValues);
-                auditLog.NewValues = JsonSerializer.Serialize(newValues);
+                auditLog.OldValues = Serialize(modified.ToDictionary(
+                    p => p.Metadata.Name, p => Redact(p.Metadata.Name, p.OriginalValue)));
+                auditLog.NewValues = Serialize(modified.ToDictionary(
+                    p => p.Metadata.Name, p => Redact(p.Metadata.Name, p.CurrentValue)));
             }
             else if (entry.State == EntityState.Added)
             {
-                var newValues = entry.Properties.ToDictionary(p => p.Metadata.Name, p => p.CurrentValue);
-                auditLog.NewValues = JsonSerializer.Serialize(newValues);
+                auditLog.NewValues = Serialize(entry.Properties.ToDictionary(
+                    p => p.Metadata.Name, p => Redact(p.Metadata.Name, p.CurrentValue)));
             }
 
             auditLogs.Add(auditLog);
         }
 
         if (auditLogs.Count > 0)
-        {
             eventData.Context.Set<AuditLog>().AddRange(auditLogs);
-        }
 
         return await base.SavingChangesAsync(eventData, result, cancellationToken);
     }
+
+    private static object? Redact(string propertyName, object? value)
+        => value is not null && RedactedProperties.Contains(propertyName) ? RedactedMarker : value;
+
+    private static string Serialize(Dictionary<string, object?> values)
+        => JsonSerializer.Serialize(values);
 }

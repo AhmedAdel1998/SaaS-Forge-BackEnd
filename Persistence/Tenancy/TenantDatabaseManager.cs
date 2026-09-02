@@ -15,8 +15,16 @@ public class TenantDatabaseManager : ITenantDatabaseManager
     }
 
     public async Task<AdminSeedResult> SeedAdminUserAsync(
-        string connectionString, string email, string passwordHash,
-        string firstName, string lastName, Guid tenantId, CancellationToken ct = default)
+        string connectionString,
+        string email,
+        string passwordHash,
+        string firstName,
+        string lastName,
+        Guid tenantId,
+        string? refreshToken = null,
+        DateTime? refreshTokenExpiresAt = null,
+        string? createdByIp = null,
+        CancellationToken ct = default)
     {
         await using var context = CreateContext(connectionString);
 
@@ -36,6 +44,20 @@ public class TenantDatabaseManager : ITenantDatabaseManager
         {
             user.UserRoles.Add(new UserRole { UserId = user.Id, RoleId = userRole.Id });
             roles.Add(userRole.Name);
+        }
+
+        // Persist the refresh token issued to the caller. Without this row the token returned
+        // by tenant registration is unknown to the tenant database and every refresh fails.
+        if (!string.IsNullOrEmpty(refreshToken))
+        {
+            user.RefreshTokens.Add(new RefreshToken
+            {
+                Token = refreshToken,
+                UserId = user.Id,
+                ExpiresAt = refreshTokenExpiresAt ?? DateTime.UtcNow.AddDays(7),
+                CreatedByIp = createdByIp ?? "unknown",
+                FamilyId = Guid.NewGuid()
+            });
         }
 
         context.Users.Add(user);

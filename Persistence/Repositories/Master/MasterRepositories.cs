@@ -14,8 +14,10 @@ public class MasterTenantRepository(MasterDbContext context)
     public async Task<MasterTenant?> GetBySubdomainAsync(string subdomain, CancellationToken ct = default)
         => await DbSet.FirstOrDefaultAsync(t => t.Subdomain == subdomain, ct);
 
+    // Ignores the soft-delete filter: a deleted tenant still occupies the unique Subdomain index,
+    // so treating its subdomain as free would fail the insert with a 500 instead of a 409.
     public async Task<bool> SubdomainExistsAsync(string subdomain, CancellationToken ct = default)
-        => await DbSet.AnyAsync(t => t.Subdomain == subdomain, ct);
+        => await DbSet.IgnoreQueryFilters().AnyAsync(t => t.Subdomain == subdomain, ct);
 }
 
 public class MasterPlanRepository(MasterDbContext context)

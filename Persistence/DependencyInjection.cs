@@ -15,11 +15,19 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddPersistenceServices(this IServiceCollection services, IConfiguration configuration)
     {
-        // Master DbContext - singleton connection string
-        services.AddDbContext<MasterDbContext>(options =>
+        // Master DbContext - singleton connection string.
+        // Interceptors are attached here too; without them domain events raised by master
+        // aggregates (Tenant, Subscription) are collected but never dispatched.
+        services.AddDbContext<MasterDbContext>((sp, options) =>
+        {
             options.UseSqlServer(
                 configuration.GetConnectionString(AppConstants.MasterDbConnectionName),
-                b => b.MigrationsAssembly(typeof(MasterDbContext).Assembly.FullName)));
+                b => b.MigrationsAssembly(typeof(MasterDbContext).Assembly.FullName));
+
+            options.AddInterceptors(
+                sp.GetRequiredService<AuditableEntityInterceptor>(),
+                sp.GetRequiredService<DomainEventDispatcherInterceptor>());
+        });
 
         // Tenant DbContext - dynamic connection per request
         services.AddDbContext<TenantDbContext>((sp, options) =>

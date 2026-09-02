@@ -51,17 +51,28 @@ public class ForgotPasswordCommandHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var resetUrl = $"{appSettings.Value.FrontendUrl}/reset-password?token={Uri.EscapeDataString(rawToken)}";
-        await emailService.SendTemplatedAsync("password-reset",
-            new Dictionary<string, string>
-            {
-                ["firstName"] = user.FirstName,
-                ["resetUrl"] = resetUrl,
-                ["expiryMinutes"] = "60",
-                ["tenantName"] = "SaaS Forge"
-            },
-            user.Email, user.FullName, cancellationToken);
 
-        logger.LogInformation("Password reset token generated for user {UserId}", user.Id);
+        // A failed send must not surface as a 500. This endpoint deliberately answers identically
+        // for known and unknown addresses; letting an SMTP error escape would make the two cases
+        // distinguishable and reintroduce the email enumeration this handler guards against.
+        try
+        {
+            await emailService.SendTemplatedAsync("password-reset",
+                new Dictionary<string, string>
+                {
+                    ["firstName"] = user.FirstName,
+                    ["resetUrl"] = resetUrl,
+                    ["expiryMinutes"] = "60",
+                    ["tenantName"] = "SaaS Forge"
+                },
+                user.Email, user.FullName, cancellationToken);
+
+            logger.LogInformation("Password reset token generated for user {UserId}", user.Id);
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to send password reset email for user {UserId}", user.Id);
+        }
 
         return Result.Success();
     }

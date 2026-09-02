@@ -15,6 +15,10 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SaaSForge.Infrastructure", 
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SaaSForge.Api", "API\SaaSForge.Api.csproj", "{20661048-96C6-49C6-9E6D-C166706797A4}"
 EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "Tests", "Tests", "{0AB3BF05-4346-4AA6-1389-037BE0695223}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SaaSForge.Tests", "Tests\SaaSForge.Tests.csproj", "{CC30DC4F-A13C-419D-993F-1A79A7D7F440}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -97,9 +101,23 @@ Global
 		{20661048-96C6-49C6-9E6D-C166706797A4}.Release|x64.Build.0 = Release|Any CPU
 		{20661048-96C6-49C6-9E6D-C166706797A4}.Release|x86.ActiveCfg = Release|Any CPU
 		{20661048-96C6-49C6-9E6D-C166706797A4}.Release|x86.Build.0 = Release|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Debug|x64.Build.0 = Debug|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Debug|x86.Build.0 = Debug|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Release|Any CPU.Build.0 = Release|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Release|x64.ActiveCfg = Release|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Release|x64.Build.0 = Release|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Release|x86.ActiveCfg = Release|Any CPU
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
-
+	GlobalSection(NestedProjects) = preSolution
+		{CC30DC4F-A13C-419D-993F-1A79A7D7F440} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+	EndGlobalSection
 EndGlobal

@@ -3,21 +3,20 @@ using MediatR;
 using SaaSForge.Application.Common.Interfaces;
 using SaaSForge.Application.Features.Auth.DTOs;
 using SaaSForge.Domain.Entities.Tenant;
-using SaaSForge.Shared.Configuration;
-using SaaSForge.Shared.Exceptions;
 using SaaSForge.Shared.Interfaces;
 using SaaSForge.Shared.Models;
 
 namespace SaaSForge.Application.Features.Auth.Commands;
 
-public record LoginCommand(string Email, string Password, string IpAddress) : IRequest<Result<AuthTokensDto>>;
+public record LoginCommand(string Email, string Password, string IpAddress, string? DeviceFingerprint = null)
+    : IRequest<Result<AuthTokensDto>>;
 
 public class LoginCommandValidator : AbstractValidator<LoginCommand>
 {
     public LoginCommandValidator()
     {
         RuleFor(x => x.Email).NotEmpty().EmailAddress();
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(6);
+        RuleFor(x => x.Password).NotEmpty();
     }
 }
 
@@ -47,7 +46,10 @@ public class LoginCommandHandler(
         }
 
         var userWithRoles = await unitOfWork.Users.GetWithRolesAndPermissionsAsync(user.Id, cancellationToken);
-        var roles = userWithRoles!.UserRoles.Select(ur => ur.Role.Name).ToList();
+        if (userWithRoles is null)
+            return Result<AuthTokensDto>.Failure("Invalid email or password.", 401);
+
+        var roles = userWithRoles.UserRoles.Select(ur => ur.Role.Name).Distinct().ToList();
         var permissions = userWithRoles.UserRoles
             .SelectMany(ur => ur.Role.RolePermissions)
             .Select(rp => rp.Permission.Key)
@@ -62,8 +64,11 @@ public class LoginCommandHandler(
         {
             Token = refreshTokenValue,
             UserId = user.Id,
-            ExpiresAt = DateTime.UtcNow.AddDays(7),
-            CreatedByIp = request.IpAddress
+            ExpiresAt = DateTime.UtcNow.Add(tokenService.RefreshTokenLifetime),
+            CreatedByIp = request.IpAddress,
+            DeviceFingerprint = request.DeviceFingerprint,
+            // A fresh login starts a new rotation family.
+            FamilyId = Guid.NewGuid()
         };
 
         await unitOfWork.RefreshTokens.AddAsync(refreshToken, cancellationToken);
@@ -74,7 +79,7 @@ public class LoginCommandHandler(
         {
             AccessToken = accessToken,
             RefreshToken = refreshTokenValue,
-            AccessTokenExpires = DateTime.UtcNow.AddMinutes(15),
+            AccessTokenExpires = DateTime.UtcNow.Add(tokenService.AccessTokenLifetime),
             User = new UserInfoDto
             {
                 Id = user.Id,

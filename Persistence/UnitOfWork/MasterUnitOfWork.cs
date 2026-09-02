@@ -23,9 +23,10 @@ public class MasterUnitOfWork : IMasterUnitOfWork
     public async Task<int> SaveChangesAsync(CancellationToken ct = default)
         => await _context.SaveChangesAsync(ct);
 
-    public void Dispose()
-    {
-        _context.Dispose();
-        GC.SuppressFinalize(this);
-    }
+    /// <summary>
+    /// Intentionally does not dispose the DbContext: it is registered with AddDbContext and
+    /// therefore owned by the DI scope, which disposes it. Disposing it here would tear down a
+    /// context that other scoped services in the same request still hold.
+    /// </summary>
+    public void Dispose() => GC.SuppressFinalize(this);
 }

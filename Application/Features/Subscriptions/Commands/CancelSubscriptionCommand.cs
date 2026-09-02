@@ -23,6 +23,7 @@ public class CancelSubscriptionCommandHandler(
     IMasterUnitOfWork masterUow,
     IPaymentService paymentService,
     INotificationService notificationService,
+    ICacheInvalidationService cacheInvalidation,
     ILogger<CancelSubscriptionCommandHandler> logger) : IRequestHandler<CancelSubscriptionCommand, Result>
 {
     public async Task<Result> Handle(CancelSubscriptionCommand request, CancellationToken cancellationToken)
@@ -48,7 +49,23 @@ public class CancelSubscriptionCommandHandler(
         }
 
         subscription.Cancel();
+
+        // Detach the cancelled subscription from the tenant, otherwise the tenant keeps
+        // resolving the cancelled plan's limits and feature flags.
+        var tenant = await masterUow.Tenants.GetByIdAsync(request.TenantId, cancellationToken);
+        if (tenant is not null && tenant.CurrentSubscriptionId == subscription.Id)
+        {
+            tenant.CurrentSubscriptionId = null;
+            tenant.UpdatedAt = DateTime.UtcNow;
+        }
+
         await masterUow.SaveChangesAsync(cancellationToken);
+
+        if (tenant is not null)
+        {
+            await cacheInvalidation.InvalidateTenantCacheAsync(tenant.Subdomain, cancellationToken);
+            await cacheInvalidation.InvalidateFeatureFlagsAsync(tenant.Id, cancellationToken);
+        }
 
         logger.LogInformation("Subscription {SubscriptionId} cancelled for tenant {TenantId}",
             request.SubscriptionId, request.TenantId);

@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using SaaSForge.Infrastructure.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SaaSForge.Application.Features.Users.Commands;
 using SaaSForge.Application.Features.Users.Queries;
@@ -12,6 +13,7 @@ public class UsersController : BaseApiController
     /// Get paginated list of users
     /// </summary>
     [HttpGet]
+    [HasPermission(Permissions.Users.View)]
     public async Task<IActionResult> GetUsers([FromQuery] int pageNumber = 1, [FromQuery] int pageSize = 10, [FromQuery] string? search = null)
     {
         var result = await Mediator.Send(new GetUsersQuery(pageNumber, pageSize, search));
@@ -22,6 +24,7 @@ public class UsersController : BaseApiController
     /// Get user by ID
     /// </summary>
     [HttpGet("{userId:guid}")]
+    [HasPermission(Permissions.Users.View)]
     public async Task<IActionResult> GetUser(Guid userId)
     {
         var result = await Mediator.Send(new GetUserByIdQuery(userId));
@@ -32,6 +35,7 @@ public class UsersController : BaseApiController
     /// Create a new user
     /// </summary>
     [HttpPost]
+    [HasPermission(Permissions.Users.Create)]
     public async Task<IActionResult> Create([FromBody] CreateUserRequest request)
     {
         var result = await Mediator.Send(new CreateUserCommand(
@@ -43,6 +47,7 @@ public class UsersController : BaseApiController
     /// Update a user
     /// </summary>
     [HttpPut("{userId:guid}")]
+    [HasPermission(Permissions.Users.Edit)]
     public async Task<IActionResult> Update(Guid userId, [FromBody] UpdateUserRequest request)
     {
         var result = await Mediator.Send(new UpdateUserCommand(
@@ -54,6 +59,7 @@ public class UsersController : BaseApiController
     /// Delete a user (soft delete)
     /// </summary>
     [HttpDelete("{userId:guid}")]
+    [HasPermission(Permissions.Users.Delete)]
     public async Task<IActionResult> Delete(Guid userId)
     {
         var result = await Mediator.Send(new DeleteUserCommand(userId));
@@ -64,6 +70,7 @@ public class UsersController : BaseApiController
     /// Bulk delete users
     /// </summary>
     [HttpDelete("bulk")]
+    [HasPermission(Permissions.Users.Delete)]
     public async Task<IActionResult> BulkDelete([FromBody] BulkDeleteUsersRequest request)
     {
         var result = await Mediator.Send(new BulkDeleteUsersCommand(request.UserIds));
@@ -74,6 +81,7 @@ public class UsersController : BaseApiController
     /// Replace all roles for a user
     /// </summary>
     [HttpPut("{userId:guid}/roles")]
+    [HasPermission(Permissions.Roles.Manage)]
     public async Task<IActionResult> AssignRoles(Guid userId, [FromBody] AssignRolesRequest request)
     {
         var result = await Mediator.Send(new AssignUserRolesCommand(userId, request.RoleIds));
@@ -84,6 +92,7 @@ public class UsersController : BaseApiController
     /// Assign a role to a user
     /// </summary>
     [HttpPost("{userId:guid}/roles/{roleId:guid}")]
+    [HasPermission(Permissions.Roles.Manage)]
     public async Task<IActionResult> AssignRole(Guid userId, Guid roleId)
     {
         var result = await Mediator.Send(new AssignRoleCommand(userId, roleId));
@@ -94,6 +103,7 @@ public class UsersController : BaseApiController
     /// Remove a role from a user
     /// </summary>
     [HttpDelete("{userId:guid}/roles/{roleId:guid}")]
+    [HasPermission(Permissions.Roles.Manage)]
     public async Task<IActionResult> RemoveRole(Guid userId, Guid roleId)
     {
         var result = await Mediator.Send(new RemoveUserRoleCommand(userId, roleId));
@@ -104,6 +114,7 @@ public class UsersController : BaseApiController
     /// Lock or unlock a user account
     /// </summary>
     [HttpPatch("{userId:guid}/lock")]
+    [HasPermission(Permissions.Users.Edit)]
     public async Task<IActionResult> LockUser(Guid userId, [FromBody] LockUserRequest request)
     {
         var result = await Mediator.Send(new LockUserCommand(userId, request.Locked, request.Reason));

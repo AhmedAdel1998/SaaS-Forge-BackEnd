@@ -17,7 +17,8 @@ public record CreateTenantCommand(
     string AdminPassword,
     string AdminFirstName,
     string AdminLastName,
-    Guid PlanId) : IRequest<Result<TenantRegistrationDto>>;
+    Guid PlanId,
+    string IpAddress = "unknown") : IRequest<Result<TenantRegistrationDto>>;
 
 public class CreateTenantCommandValidator : AbstractValidator<CreateTenantCommand>
 {
@@ -82,17 +83,21 @@ public class CreateTenantCommandHandler(
         tenant.Activate();
         await masterUow.SaveChangesAsync(cancellationToken);
 
+        // Generate tokens so the user is logged in immediately. The refresh token is created
+        // before seeding so it can be written into the tenant database in the same insert.
+        var refreshTokenValue = tokenService.GenerateRefreshToken();
+
         // Create the admin user in the tenant database
         var hashedPassword = passwordHasher.Hash(request.AdminPassword);
         var adminResult = await tenantDbManager.SeedAdminUserAsync(
             connectionString, request.AdminEmail, hashedPassword,
-            request.AdminFirstName, request.AdminLastName, tenant.Id, cancellationToken);
+            request.AdminFirstName, request.AdminLastName, tenant.Id,
+            refreshTokenValue, DateTime.UtcNow.Add(tokenService.RefreshTokenLifetime),
+            request.IpAddress, cancellationToken);
 
-        // Generate tokens so the user is logged in immediately
         var accessToken = tokenService.GenerateAccessToken(
             adminResult.UserId, request.AdminEmail, tenant.Id, tenant.Subdomain,
             adminResult.Roles, adminResult.Permissions);
-        var refreshTokenValue = tokenService.GenerateRefreshToken();
 
         return Result<TenantRegistrationDto>.Success(new TenantRegistrationDto
         {
@@ -109,7 +114,7 @@ public class CreateTenantCommandHandler(
             {
                 AccessToken = accessToken,
                 RefreshToken = refreshTokenValue,
-                AccessTokenExpires = DateTime.UtcNow.AddMinutes(15),
+                AccessTokenExpires = DateTime.UtcNow.Add(tokenService.AccessTokenLifetime),
                 User = new UserInfoDto
                 {
                     Id = adminResult.UserId,

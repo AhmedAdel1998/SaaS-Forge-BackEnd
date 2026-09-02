@@ -37,25 +37,40 @@ public class UpdateRoleCommandHandler(
         if (role.IsSystemRole)
             throw new ForbiddenException("System roles cannot be updated.");
 
+        // Renaming onto an existing (or soft-deleted) name would otherwise surface as a 500
+        // from the unique index rather than a 409.
+        if (!string.Equals(role.Name, request.Name, StringComparison.Ordinal)
+            && await unitOfWork.Roles.NameExistsAsync(request.Name, role.Id, cancellationToken))
+        {
+            return Result<RoleDto>.Failure("Role name already exists.", 409);
+        }
+
+        var requestedIds = request.PermissionIds.Distinct().ToList();
+        var permissions = await unitOfWork.Permissions.Query()
+            .Where(p => requestedIds.Contains(p.Id))
+            .ToListAsync(cancellationToken);
+
+        if (permissions.Count != requestedIds.Count)
+            return Result<RoleDto>.Failure("One or more permission IDs are invalid.", 400);
+
         role.Name = request.Name;
         role.Description = request.Description;
 
-        role.RolePermissions.Clear();
-        foreach (var permissionId in request.PermissionIds)
-        {
-            var permission = await unitOfWork.Permissions.GetByIdAsync(permissionId, cancellationToken);
-            if (permission is not null)
-            {
-                var rolePermission = new RolePermission
-                {
-                    RoleId = role.Id,
-                    Role = role,
-                    PermissionId = permission.Id,
-                    Permission = permission
-                };
+        // Diff instead of clear-and-re-add: deleting then re-inserting the same
+        // (RoleId, PermissionId) pair in one SaveChanges can trip the unique index.
+        var desiredIds = permissions.Select(p => p.Id).ToHashSet();
 
-                await unitOfWork.Roles.AddPermissionAsync(rolePermission, cancellationToken);
-            }
+        foreach (var existing in role.RolePermissions.Where(rp => !desiredIds.Contains(rp.PermissionId)).ToList())
+            role.RolePermissions.Remove(existing);
+
+        var currentIds = role.RolePermissions.Select(rp => rp.PermissionId).ToHashSet();
+        foreach (var permission in permissions.Where(p => !currentIds.Contains(p.Id)))
+        {
+            role.RolePermissions.Add(new RolePermission
+            {
+                RoleId = role.Id,
+                PermissionId = permission.Id
+            });
         }
 
         role.UpdatedAt = DateTime.UtcNow;
@@ -72,7 +87,7 @@ public class UpdateRoleCommandHandler(
             Name = role.Name,
             Description = role.Description,
             IsSystemRole = role.IsSystemRole,
-            Permissions = role.RolePermissions.Select(rp => rp.Permission.Key).ToList()
+            Permissions = permissions.Select(p => p.Key).ToList()
         });
     }
 }

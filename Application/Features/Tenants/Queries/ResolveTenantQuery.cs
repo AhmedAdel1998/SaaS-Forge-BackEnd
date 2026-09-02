@@ -17,12 +17,14 @@ public class ResolveTenantQueryHandler(IMasterUnitOfWork masterUow)
         if (tenant is null)
             return Result<TenantDto>.Failure("Tenant not found.", 404);
 
+        // This endpoint is anonymous — it exists so a sign-in page can look up branding for a
+        // subdomain. It deliberately omits AdminEmail, which would otherwise hand out a valid
+        // administrator address for any subdomain someone cares to guess.
         return Result<TenantDto>.Success(new TenantDto
         {
             Id = tenant.Id,
             Name = tenant.Name,
             Subdomain = tenant.Subdomain,
-            AdminEmail = tenant.AdminEmail,
             Status = tenant.Status.ToString(),
             LogoUrl = tenant.LogoUrl,
             CustomDomain = tenant.CustomDomain,

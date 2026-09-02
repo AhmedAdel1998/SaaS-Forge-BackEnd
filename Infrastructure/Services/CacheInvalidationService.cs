@@ -19,14 +19,13 @@ public class CacheInvalidationService : ICacheInvalidationService
 
     public async Task InvalidateUserPermissionsAsync(Guid userId, CancellationToken ct = default)
     {
-        var key = AppConstants.CacheKeys.UserPermissions(userId);
-        await _cacheService.RemoveAsync(key, ct);
+        await _cacheService.RemoveAsync(AppConstants.CacheKeys.UserPermissions(userId), ct);
         _logger.LogDebug("Invalidated permission cache for user {UserId}", userId);
     }
 
     public async Task InvalidateRolePermissionsAsync(Guid roleId, CancellationToken ct = default)
     {
-        // Role changes can affect multiple users — use prefix removal
+        // A role change can affect any user holding it, so the whole permission namespace goes.
         await _cacheService.RemoveByPrefixAsync(AppConstants.CacheKeys.PermissionPrefix, ct);
         _logger.LogDebug("Invalidated all permission caches due to role {RoleId} change", roleId);
     }
@@ -36,6 +35,12 @@ public class CacheInvalidationService : ICacheInvalidationService
         await _cacheService.RemoveAsync(AppConstants.CacheKeys.TenantConnection(subdomain), ct);
         await _cacheService.RemoveAsync(AppConstants.CacheKeys.TenantInfo(subdomain), ct);
         _logger.LogDebug("Invalidated tenant cache for {Subdomain}", subdomain);
+    }
+
+    public async Task InvalidateFeatureFlagsAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        await _cacheService.RemoveAsync(AppConstants.CacheKeys.FeatureFlags(tenantId), ct);
+        _logger.LogDebug("Invalidated feature flag cache for tenant {TenantId}", tenantId);
     }
 
     public async Task InvalidatePlanCacheAsync(Guid planId, CancellationToken ct = default)

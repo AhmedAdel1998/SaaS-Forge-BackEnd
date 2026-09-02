@@ -12,20 +12,41 @@ public class PasswordHasher : IPasswordHasher
 
     public string Hash(string password)
     {
+        ArgumentNullException.ThrowIfNull(password);
+
         var salt = RandomNumberGenerator.GetBytes(SaltSize);
         var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, Algorithm, HashSize);
 
         return $"{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
     }
 
+    /// <summary>
+    /// Returns false for any malformed stored hash rather than throwing. A corrupt or
+    /// legacy hash must fail the login, not surface as a 500 from the auth endpoint.
+    /// </summary>
     public bool Verify(string password, string passwordHash)
     {
+        if (password is null || string.IsNullOrEmpty(passwordHash))
+            return false;
+
         var parts = passwordHash.Split('.');
         if (parts.Length != 2)
             return false;
 
-        var salt = Convert.FromBase64String(parts[0]);
-        var hash = Convert.FromBase64String(parts[1]);
+        byte[] salt;
+        byte[] hash;
+        try
+        {
+            salt = Convert.FromBase64String(parts[0]);
+            hash = Convert.FromBase64String(parts[1]);
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+
+        if (salt.Length != SaltSize || hash.Length != HashSize)
+            return false;
 
         var computedHash = Rfc2898DeriveBytes.Pbkdf2(password, salt, Iterations, Algorithm, HashSize);
 

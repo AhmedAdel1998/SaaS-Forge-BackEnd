@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Authorization;
+using SaaSForge.Infrastructure.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using SaaSForge.Application.Features.Tenants.Commands;
 using SaaSForge.Application.Features.Tenants.Queries;
@@ -28,7 +29,7 @@ public class TenantsController : BaseApiController
         var result = await Mediator.Send(new CreateTenantCommand(
             request.Name, request.Subdomain, request.AdminEmail,
             request.AdminPassword, request.AdminFirstName, request.AdminLastName,
-            request.PlanId));
+            request.PlanId, IpAddress));
         return HandleResult(result);
     }
 
@@ -36,7 +37,7 @@ public class TenantsController : BaseApiController
     /// Get tenant details by ID
     /// </summary>
     [HttpGet("{id:guid}")]
-    [Authorize]
+    [HasPermission(Permissions.Settings.View)]
     public async Task<IActionResult> GetById(Guid id)
     {
         var result = await Mediator.Send(new GetTenantByIdQuery(id));
